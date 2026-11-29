@@ -1,7 +1,7 @@
-.vscode/**
-.vscode-test/**
-node_modules/**
-test/**
-.gitignore
-**/*.vsix
-**/*.map
+**
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!src/**
+!media/**

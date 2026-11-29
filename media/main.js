@@ -315,6 +315,18 @@
 
     const actions = el('div', 'actions');
 
+    if (file.staged && file.unstaged && !file.unmerged) {
+      const reviewButton = actionButton(
+        'Review',
+        'Review conflicting hunks and choose what to do with each one',
+        () => {
+          setBusy(true);
+          vscode.postMessage({ type: 'reviewFile', root: repo.root, path: file.path });
+        }
+      );
+      actions.append(reviewButton);
+    }
+
     const stageButton = actionButton('Stage', 'git add for this file', () => {
       vscode.postMessage({ type: 'stage', root: repo.root, path: file.path });
     });

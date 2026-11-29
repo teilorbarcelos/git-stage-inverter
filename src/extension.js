@@ -11,10 +11,13 @@ const invert = require('./invert');
 const { getPanelHtml } = require('./panel');
 
 const VIEW_TYPE = 'gitStageInverter.panel';
+const VIEW_ID = 'gitStageInverter.view';
 const TEMP_PREFIX = 'git-stage-inverter-';
 
 /** @type {vscode.WebviewPanel | undefined} */
 let panel;
+/** @type {vscode.WebviewView | undefined} */
+let view;
 /** @type {vscode.StatusBarItem | undefined} */
 let statusBarItem;
 /** @type {vscode.OutputChannel | undefined} */
@@ -43,13 +46,19 @@ function activate(context) {
   context.subscriptions.push(output);
 
   context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(VIEW_ID, createViewProvider(context), {
+      webviewOptions: { retainContextWhenHidden: true },
+    })
+  );
+
+  context.subscriptions.push(
     vscode.commands.registerCommand('gitStageInverter.open', () => openPanel(context)),
     vscode.commands.registerCommand('gitStageInverter.refresh', () => {
-      if (panel) {
+      if (hasUi()) {
         void postState();
       } else {
         void vscode.window.showInformationMessage(
-          'Open the Git Stage Inverter panel first (command "Git Stage Inverter: Open panel").'
+          'Open the Git Stage Inverter panel or sidebar view first.'
         );
       }
     }),
@@ -76,6 +85,62 @@ function deactivate() {
   }
   diffTempDirs = [];
   pendingPlan = undefined;
+}
+
+function hasUi() {
+  return Boolean(panel || view);
+}
+
+/**
+ * Sends a message to every open UI.
+ * @param {any} message
+ */
+function broadcast(message) {
+  panel?.webview.postMessage(message);
+  view?.webview.postMessage(message);
+}
+
+/**
+ * Sends a message to the UI that initiated the action.
+ * @param {vscode.Webview | undefined} sender
+ * @param {any} message
+ */
+function reply(sender, message) {
+  const target = sender || panel?.webview || view?.webview;
+  target?.postMessage(message);
+}
+
+/**
+ * @param {vscode.ExtensionContext} context
+ */
+function createViewProvider(context) {
+  return {
+    /** @param {vscode.WebviewView} webviewView */
+    resolveWebviewView(webviewView) {
+      view = webviewView;
+
+      webviewView.webview.options = {
+        enableScripts: true,
+        localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
+      };
+      webviewView.webview.html = getPanelHtml(webviewView.webview, context.extensionUri);
+
+      webviewView.webview.onDidReceiveMessage((message) => {
+        handleMessage(message, context, webviewView.webview).catch((error) => {
+          reportError('Failed to process the action', error);
+          broadcast({ type: 'toast', kind: 'error', text: messageOf(error) });
+        });
+      });
+
+      webviewView.onDidDispose(() => {
+        if (view === webviewView) {
+          view = undefined;
+        }
+      });
+
+      void postState();
+    },
+  };
 }
 
 /**
@@ -126,15 +191,9 @@ function openPanel(context) {
   panel.webview.html = getPanelHtml(panel.webview, context.extensionUri);
 
   panel.webview.onDidReceiveMessage((message) => {
-    handleMessage(message, context).catch((error) => {
+    handleMessage(message, context, panel?.webview).catch((error) => {
       reportError('Failed to process the action', error);
-      if (panel) {
-        panel.webview.postMessage({
-          type: 'toast',
-          kind: 'error',
-          text: messageOf(error),
-        });
-      }
+      broadcast({ type: 'toast', kind: 'error', text: messageOf(error) });
     });
   });
 
@@ -189,7 +248,7 @@ async function setupGitWatcher(context) {
 }
 
 function scheduleAutoRefresh() {
-  if (!panel) {
+  if (!hasUi()) {
     return;
   }
   // While the user is deciding conflicts, do not swap the state underneath them.
@@ -208,8 +267,9 @@ function scheduleAutoRefresh() {
 /**
  * @param {any} message
  * @param {vscode.ExtensionContext} context
+ * @param {vscode.Webview} [sender]
  */
-async function handleMessage(message, context) {
+async function handleMessage(message, context, sender) {
   switch (message && message.type) {
     case 'ready':
       // If the webview reloaded, any pending plan lost its context.
@@ -220,7 +280,10 @@ async function handleMessage(message, context) {
       await postState();
       break;
     case 'requestInvert':
-      await handleRequestInvert(message);
+      await handleRequestInvert(message, sender);
+      break;
+    case 'reviewFile':
+      await handleReviewFile(message, sender);
       break;
     case 'confirmInvert':
       await handleConfirmInvert(message);
@@ -304,33 +367,33 @@ async function collectRepositories() {
 }
 
 async function postState() {
-  if (!panel) {
+  if (!hasUi()) {
     return;
   }
 
   try {
     const repositories = await collectRepositories();
-    if (!panel) {
+    if (!hasUi()) {
       return;
     }
-    panel.webview.postMessage({ type: 'state', repos: repositories });
+    broadcast({ type: 'state', repos: repositories });
   } catch (error) {
     reportError('Could not read Git status', error);
-    if (panel) {
-      panel.webview.postMessage({
-        type: 'toast',
-        kind: 'error',
-        text: messageOf(error),
-      });
-    }
+    broadcast({
+      type: 'toast',
+      kind: 'error',
+      text: messageOf(error),
+    });
   }
 }
 
 /**
  * @param {any} message
+ * @param {vscode.Webview} [sender]
+ * @param {{reviewOnly?: boolean}} [options]
  */
-async function handleRequestInvert(message) {
-  if (!panel) {
+async function handleRequestInvert(message, sender, options = {}) {
+  if (!hasUi()) {
     return;
   }
 
@@ -342,10 +405,20 @@ async function handleRequestInvert(message) {
   const plan = await invert.planInversion(repositories, selections);
 
   if (!plan.actions.length) {
-    panel.webview.postMessage({
+    reply(sender, {
       type: 'toast',
       kind: 'warning',
       text: 'None of the selected files have changes to invert.',
+    });
+    await postState();
+    return;
+  }
+
+  if (!plan.fileConflicts.length && !plan.hunkConflicts.length && options.reviewOnly) {
+    reply(sender, {
+      type: 'toast',
+      kind: 'info',
+      text: 'No conflicting hunks in this file. Use "Invert selected" to apply the inversion.',
     });
     await postState();
     return;
@@ -365,7 +438,7 @@ async function handleRequestInvert(message) {
   };
 
   if (plan.fileConflicts.length || plan.hunkConflicts.length) {
-    panel.webview.postMessage({
+    reply(sender, {
       type: 'invertPlan',
       token,
       conflicts: plan.fileConflicts,
@@ -378,15 +451,36 @@ async function handleRequestInvert(message) {
 }
 
 /**
+ * Opens the review flow for a single file. It uses the same plan/confirm
+ * pipeline as a full inversion, but with a selection containing only that
+ * file.
+ * @param {any} message
+ * @param {vscode.Webview} [sender]
+ */
+async function handleReviewFile(message, sender) {
+  if (!message || typeof message.root !== 'string' || typeof message.path !== 'string') {
+    return;
+  }
+
+  await handleRequestInvert(
+    {
+      selections: [{ root: message.root, paths: [message.path] }],
+    },
+    sender,
+    { reviewOnly: true }
+  );
+}
+
+/**
  * @param {any} message
  */
 async function handleConfirmInvert(message) {
-  if (!panel) {
+  if (!hasUi()) {
     return;
   }
 
   if (!pendingPlan || !message || message.token !== pendingPlan.token) {
-    panel.webview.postMessage({
+    broadcast({
       type: 'toast',
       kind: 'warning',
       text: 'This inversion expired because the state changed. Review the list and try again.',
@@ -406,7 +500,7 @@ async function handleConfirmInvert(message) {
  * @param {{files: Record<string, string>, hunks: Record<string, string[]>}} decisions
  */
 async function executePlan(token, decisions) {
-  if (!panel) {
+  if (!hasUi()) {
     pendingPlan = undefined;
     return;
   }
@@ -454,7 +548,7 @@ async function executePlan(token, decisions) {
   }
 
   if (!actionsMatch || !fileConflictsMatch || !hunkFingerprintsMatch) {
-    panel.webview.postMessage({
+    broadcast({
       type: 'toast',
       kind: 'warning',
       text: 'The Git state changed during the operation. Nothing was changed; review and try again.',
@@ -463,7 +557,7 @@ async function executePlan(token, decisions) {
     return;
   }
 
-  panel.webview.postMessage({ type: 'busy', busy: true });
+  broadcast({ type: 'busy', busy: true });
 
   applying = true;
   let summary;
@@ -481,12 +575,12 @@ async function executePlan(token, decisions) {
 
   await postState();
 
-  if (!panel) {
+  if (!hasUi()) {
     return;
   }
 
   if (summary.errors.length) {
-    panel.webview.postMessage({
+    broadcast({
       type: 'toast',
       kind: 'error',
       text: `${summary.errors.length} file(s) failed. Open the "Git Stage Inverter" output channel for details.`,
@@ -495,7 +589,7 @@ async function executePlan(token, decisions) {
       output.show(true);
     }
   } else {
-    panel.webview.postMessage({
+    broadcast({
       type: 'toast',
       kind: 'info',
       text: summaryText(summary),
@@ -546,7 +640,7 @@ async function handleSingleAction(message, kind) {
   }
 
   if (file.unmerged) {
-    panel?.webview.postMessage({
+    broadcast({
       type: 'toast',
       kind: 'warning',
       text: 'This file has merge conflicts. Resolve the conflict before inverting.',
@@ -565,7 +659,7 @@ async function handleSingleAction(message, kind) {
       `Could not ${kind === 'stage' ? 'stage' : 'unstage'} ${file.path}`,
       error
     );
-    panel?.webview.postMessage({
+    broadcast({
       type: 'toast',
       kind: 'error',
       text: messageOf(error),
@@ -595,7 +689,7 @@ async function handleOpenDiff(message) {
   }
 
   if (file.unmerged) {
-    panel?.webview.postMessage({
+    broadcast({
       type: 'toast',
       kind: 'warning',
       text: 'File has merge conflicts: the diff is not available here.',

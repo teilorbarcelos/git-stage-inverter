@@ -19,6 +19,7 @@ const commands = new Map();
 const executedCommands = [];
 const openedDocuments = [];
 const shownDocuments = [];
+const registeredViewProviders = [];
 let receiveMessage;
 let currentPanel;
 
@@ -68,6 +69,10 @@ const vscodeMock = {
       throw new Error(`unexpected showErrorMessage: ${message}`);
     },
     showInformationMessage: async () => undefined,
+    registerWebviewViewProvider: (id, provider, options) => {
+      registeredViewProviders.push({ id, provider, options });
+      return disposable();
+    },
     showTextDocument: async (document) => {
       shownDocuments.push(document.uri.fsPath);
       return document;
@@ -304,6 +309,21 @@ async function main() {
     );
   }
 
+  // Review-only on a file without conflicts must not change anything.
+  const cleanBeforeReview = gitIn(['show', ':clean.txt']);
+  await receiveMessage({ type: 'reviewFile', root: repoRoot, path: 'clean.txt' });
+  const reviewToast = await waitForMessage(
+    (message) => message.type === 'toast',
+    'review-only toast'
+  );
+  assert.match(reviewToast.text, /No conflicting hunks/i);
+  await waitForMessage((message) => message.type === 'state', 'state after review-only');
+  assert.strictEqual(gitIn(['show', ':clean.txt']), cleanBeforeReview);
+  assert.strictEqual(
+    messages.some((message) => message.type === 'invertPlan'),
+    false
+  );
+
   // Single-file action: stage staged.txt, then unstage it.
   await receiveMessage({ type: 'stage', root: repoRoot, path: 'staged.txt' });
   let state = await waitForMessage((message) => message.type === 'state', 'state after stage');
@@ -333,8 +353,9 @@ async function main() {
   writeIn('shared.txt', 'cancelled-both\n');
 
   await receiveMessage({
-    type: 'requestInvert',
-    selections: [{ root: repoRoot, paths: ['shared.txt'] }],
+    type: 'reviewFile',
+    root: repoRoot,
+    path: 'shared.txt',
   });
 
   const cancelPlan = await waitForMessage(
@@ -409,6 +430,25 @@ async function main() {
   await waitForMessage((message) => message.type === 'state', 'state after expired plan');
 
   assert.strictEqual(gitIn(['show', ':shared.txt']), 'cancelled-both\n');
+
+  // Activity Bar webview view provider.
+  assert.strictEqual(registeredViewProviders.length, 1);
+  assert.strictEqual(registeredViewProviders[0].id, 'gitStageInverter.view');
+
+  const fakeView = {
+    webview: {
+      options: undefined,
+      html: '',
+      cspSource: 'vscode-webview://test',
+      asWebviewUri: (uri) => ({ toString: () => `vscode-webview://${uri.fsPath}` }),
+      postMessage: () => {},
+      onDidReceiveMessage: () => disposable(),
+    },
+    onDidDispose: () => disposable(),
+  };
+  registeredViewProviders[0].provider.resolveWebviewView(fakeView);
+  assert.match(fakeView.webview.html, /Git Stage Inverter/);
+  assert.match(fakeView.webview.html, /Resolve conflicts by hunk/);
 
   extension.deactivate();
   Module._load = originalLoad;

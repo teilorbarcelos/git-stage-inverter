@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- Added an **Activity Bar** icon and a **sidebar webview** with the same interface, so the extension can be opened with one click.
+- The editor panel, status bar button, and command palette entry remain available.
+- Upgrade note: if an older copy with a different publisher ID is still loaded, remove it and reload the window before installing a new build.
+
+## 0.2.1
+
+- Added a **Review** action on **Partial** files to open the per-hunk resolution directly for that file.
+- Upgrade note: if an older copy with a different publisher ID is still loaded, remove it and reload the window before installing a new build.
+
 ## 0.2.0
 
 - **Per-hunk resolution**: three-way merge between `HEAD`, the index, and the worktree. Hunks without overlap are inverted automatically.

@@ -53,12 +53,15 @@ File content is **never modified**: the extension only changes the Git index. Ev
 
 ## Interface
 
+- **Activity Bar icon** opens the extension interface in the sidebar.
 - Lists all changed files, grouped by repository, with the current branch.
 - Badges **Staged**, **Unstaged**, **New**, and **Partial** (when both layers exist).
 - Per-file checkbox, with **Select all** / **Clear selection**.
 - **Invert selected (N)** button performs the operation in one go.
 - **Resolve conflicts by hunk** screen: file content, highlighted conflicting blocks, side-by-side comparison, and a choice per block.
+- **Review** action on **Partial** files: opens the hunk resolution directly for that file, without inverting everything.
 - Quick actions per file: **Stage**, **Unstage**, and diff.
+- The same interface is also available as an editor panel through the command palette or the status bar button. The panel is handy when you want more space for complex conflicts.
 - Click the file name → full diff (HEAD → disk).
 - Click the **Staged** badge → diff `HEAD → index`.
 - Click the **Unstaged** badge → diff `index → disk`.
@@ -86,10 +89,10 @@ Or install a packaged build:
 ```bash
 npm install
 npm run package
-code --install-extension git-stage-inverter-0.2.0.vsix
+code --install-extension git-stage-inverter-0.3.0.vsix
 ```
 
-Then open the command palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and run **Git Stage Inverter: Open panel**, or use the **Stage Inverter** button in the status bar.
+Then open the **Git Stage Inverter** icon in the Activity Bar, run **Git Stage Inverter: Open panel** from the command palette (`Ctrl+Shift+P` / `Cmd+Shift+P`), or use the **Stage Inverter** button in the status bar.
 
 ## Development
 
@@ -157,8 +160,8 @@ npx vsce login your-publisher     # paste the PAT when prompted
 
 npx vsce package                  # package only (creates a .vsix)
 npx vsce publish                  # publish the current version
-npx vsce publish patch            # bump 0.2.0 -> 0.2.1 and publish
-npx vsce publish minor            # bump 0.2.0 -> 0.3.0
+npx vsce publish patch            # bump 0.3.0 -> 0.3.1 and publish
+npx vsce publish minor            # bump 0.3.0 -> 0.4.0
 ```
 
 You can also use `npm run package` and `npm run publish` (the scripts are already configured).

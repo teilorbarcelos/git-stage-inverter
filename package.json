@@ -2,7 +2,7 @@
   "name": "git-stage-inverter",
   "displayName": "Git Stage Inverter",
   "description": "Invert staged and unstaged Git changes in one click, with per-file and per-hunk conflict resolution.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "your-publisher",
   "license": "MIT",
   "engines": {
@@ -33,6 +33,7 @@
   "icon": "media/icon.png",
   "activationEvents": [
     "onCommand:gitStageInverter.open",
+    "onView:gitStageInverter.view",
     "onStartupFinished"
   ],
   "contributes": {
@@ -48,6 +49,24 @@
         "category": "Git Stage Inverter"
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "gitStageInverter",
+          "title": "Git Stage Inverter",
+          "icon": "media/activity-bar.svg"
+        }
+      ]
+    },
+    "views": {
+      "gitStageInverter": [
+        {
+          "id": "gitStageInverter.view",
+          "name": "Changes",
+          "type": "webview"
+        }
+      ]
+    },
     "configuration": {
       "title": "Git Stage Inverter",
       "properties": {
