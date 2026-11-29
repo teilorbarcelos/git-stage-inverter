@@ -1,0 +1,70 @@
+{
+  "name": "git-stage-inverter",
+  "displayName": "Git Stage Inverter",
+  "description": "Invert staged and unstaged Git changes in one click, with per-file and per-hunk conflict resolution.",
+  "version": "0.2.0",
+  "publisher": "your-publisher",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": false
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "stage",
+    "staged",
+    "unstaged",
+    "index",
+    "swap",
+    "invert",
+    "hunk",
+    "partial"
+  ],
+  "main": "./src/extension.js",
+  "icon": "media/icon.png",
+  "activationEvents": [
+    "onCommand:gitStageInverter.open",
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "gitStageInverter.open",
+        "title": "Open panel",
+        "category": "Git Stage Inverter"
+      },
+      {
+        "command": "gitStageInverter.refresh",
+        "title": "Refresh panel",
+        "category": "Git Stage Inverter"
+      }
+    ],
+    "configuration": {
+      "title": "Git Stage Inverter",
+      "properties": {
+        "gitStageInverter.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the Stage Inverter shortcut in the VS Code status bar."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node ./test/run-tests.js && node ./test/extension-smoke.js",
+    "package": "vsce package --allow-missing-repository --skip-license",
+    "publish": "vsce publish --allow-missing-repository --skip-license"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^4.1.1"
+  }
+}
