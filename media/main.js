@@ -32,6 +32,19 @@
     },
   ];
 
+  const NEW_FILE_CHOICES = [
+    {
+      value: 'keep',
+      title: 'Stage change',
+      description: 'This change enters the commit.',
+    },
+    {
+      value: 'skip',
+      title: 'Leave unstaged',
+      description: 'This change stays out of the commit; the content remains on disk.',
+    },
+  ];
+
   const els = {
     app: document.querySelector('.app'),
     repos: document.getElementById('repos'),
@@ -60,6 +73,7 @@
     bulkUnstage: document.getElementById('bulk-unstage'),
     bulkKeep: document.getElementById('bulk-keep'),
     bulkSkip: document.getElementById('bulk-skip'),
+    bulkNewUnstage: document.getElementById('bulk-new-unstage'),
     toast: document.getElementById('toast'),
     toastText: document.getElementById('toast-text'),
     toastClose: document.getElementById('toast-close'),
@@ -117,6 +131,7 @@
   els.bulkUnstage.addEventListener('click', () => setAllHunkChoices('unstage'));
   els.bulkKeep.addEventListener('click', () => setAllHunkChoices('keep'));
   els.bulkSkip.addEventListener('click', () => setAllHunkChoices('skip'));
+  els.bulkNewUnstage.addEventListener('click', unstageAllNewFiles);
 
   els.toastClose.addEventListener('click', () => {
     els.toast.hidden = true;
@@ -515,6 +530,7 @@
           : [],
       hunkChoices: {},
       fileDecisions: {},
+      newFileWholeUnstage: {},
       fileIndex: 0,
     };
 
@@ -553,14 +569,20 @@
     els.resolverBody.textContent = '';
 
     let totalBlocks = 0;
+    let hasNewFiles = false;
     for (const conflict of plan.hunkConflicts) {
       totalBlocks += (conflict.blocks || []).length;
+      if (conflict.mode === 'new-file') {
+        hasNewFiles = true;
+      }
     }
+
+    els.bulkNewUnstage.hidden = !hasNewFiles;
 
     const fileCount = plan.hunkConflicts.length;
     els.resolverSubtitle.textContent =
       `${fileCount} file${fileCount === 1 ? '' : 's'} · ` +
-      `${totalBlocks} conflicting hunk${totalBlocks === 1 ? '' : 's'}`;
+      `${totalBlocks} block${totalBlocks === 1 ? '' : 's'} to review`;
 
     plan.hunkConflicts.forEach((conflict, fileIndex) => {
       els.resolverBody.append(renderResolverFile(conflict, fileIndex));
@@ -568,7 +590,9 @@
   }
 
   function renderResolverFile(conflict, fileIndex) {
+    const isNewFile = conflict.mode === 'new-file';
     const section = el('section', 'resolver-file');
+    section.dataset.fileIndex = String(fileIndex);
 
     const head = el('div', 'resolver-file-head');
     const left = el('div', 'resolver-file-title');
@@ -577,7 +601,9 @@
     name.title = conflict.path;
     left.append(name);
 
-    if (conflict.truncated) {
+    if (isNewFile) {
+      left.append(chip('new file', 'New file in the index'));
+    } else if (conflict.truncated) {
       left.append(chip('large file', 'Showing only conflicting hunks'));
     } else {
       left.append(
@@ -595,14 +621,50 @@
     head.append(left, openButton);
     section.append(head);
 
-    if (conflict.truncated) {
-      const note = el(
-        'div',
-        'resolver-note',
-        'This file is large: showing only the conflicting hunks with some context.'
+    if (isNewFile) {
+      section.append(
+        el(
+          'div',
+          'resolver-note new-file-note',
+          'This file is new in the index. Its baseline is already staged. Choose which unstaged changes to include, or unstage the whole file to keep it out of the commit.'
+        )
       );
-      section.append(note);
+
+      const option = el('label', 'new-file-unstage');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = Boolean(plan.newFileWholeUnstage[conflict.key]);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) {
+          plan.newFileWholeUnstage[conflict.key] = true;
+        } else {
+          delete plan.newFileWholeUnstage[conflict.key];
+        }
+        section.classList.toggle('whole-unstage', checkbox.checked);
+        section.querySelectorAll('input[type="radio"]').forEach((radio) => {
+          radio.disabled = checkbox.checked;
+        });
+        updateResolverFooter();
+      });
+      option.append(
+        checkbox,
+        document.createTextNode('Unstage the whole file (keep it out of the commit)')
+      );
+      section.append(option);
+      section.classList.toggle('whole-unstage', checkbox.checked);
     }
+
+    if (conflict.truncated && !isNewFile) {
+      section.append(
+        el(
+          'div',
+          'resolver-note',
+          'This file is large: showing only the conflicting hunks with some context.'
+        )
+      );
+    }
+
+    const choices = isNewFile ? NEW_FILE_CHOICES : CHOICES;
 
     if (Array.isArray(conflict.segments) && conflict.segments.length) {
       for (const segment of conflict.segments) {
@@ -625,7 +687,9 @@
             },
             fileIndex,
             conflict,
-            false
+            false,
+            choices,
+            isNewFile
           )
         );
       }
@@ -635,7 +699,9 @@
         if (block.contextBefore && block.contextBefore.length) {
           wrapper.append(el('pre', 'resolver-context', block.contextBefore.join('\n')));
         }
-        wrapper.append(renderHunkBlock(block, fileIndex, conflict, true));
+        wrapper.append(
+          renderHunkBlock(block, fileIndex, conflict, true, choices, isNewFile)
+        );
         if (block.contextAfter && block.contextAfter.length) {
           wrapper.append(el('pre', 'resolver-context', block.contextAfter.join('\n')));
         }
@@ -643,17 +709,38 @@
       }
     }
 
+    if (isNewFile && plan.newFileWholeUnstage[conflict.key]) {
+      section.querySelectorAll('input[type="radio"]').forEach((radio) => {
+        radio.disabled = true;
+      });
+    }
+
     return section;
   }
 
-  function renderHunkBlock(block, fileIndex, conflict, showContextLabel) {
+  function renderHunkBlock(
+    block,
+    fileIndex,
+    conflict,
+    showContextLabel,
+    choicesForFile,
+    isNewFile
+  ) {
     const card = el('article', 'hunk-conflict');
     card.dataset.fileIndex = String(fileIndex);
     card.dataset.blockId = String(block.id);
 
     const head = el('div', 'hunk-head');
-    head.append(el('span', 'hunk-title', `Conflict ${block.id + 1}`));
-    head.append(el('span', 'hunk-tag', 'staged × unstaged overlap'));
+    head.append(
+      el('span', 'hunk-title', `${isNewFile ? 'Change' : 'Conflict'} ${block.id + 1}`)
+    );
+    head.append(
+      el(
+        'span',
+        'hunk-tag',
+        isNewFile ? 'new file · staged × unstaged' : 'staged × unstaged overlap'
+      )
+    );
     card.append(head);
 
     if (showContextLabel) {
@@ -661,7 +748,9 @@
         el(
           'p',
           'hunk-hint',
-          'Both versions of the hunk are below. Choose what should happen to it.'
+          isNewFile
+            ? 'Both versions of this change are below. Choose whether to stage it.'
+            : 'Both versions of the hunk are below. Choose what should happen to it.'
         )
       );
     }
@@ -673,11 +762,15 @@
     diff.append(renderHunkSide('Unstaged (disk)', block.theirs, marks.theirs, 'add'));
     card.append(diff);
 
-    const choices = el('div', 'hunk-choices');
+    const availableChoices = choicesForFile || CHOICES;
+    const choices = el(
+      'div',
+      availableChoices.length === 2 ? 'hunk-choices two' : 'hunk-choices'
+    );
     const groupName = `hunk-${fileIndex}-${block.id}`;
     const current = plan.hunkChoices[conflict.key][block.id];
 
-    for (const choice of CHOICES) {
+    for (const choice of availableChoices) {
       const label = el('label', 'hunk-choice');
       const input = document.createElement('input');
       input.type = 'radio';
@@ -793,16 +886,68 @@
       return;
     }
 
+    if (value === 'keep' || value === 'skip') {
+      plan.newFileWholeUnstage = {};
+      for (const checkbox of els.resolverBody.querySelectorAll(
+        '.new-file-unstage input[type="checkbox"]'
+      )) {
+        checkbox.checked = false;
+      }
+      for (const section of els.resolverBody.querySelectorAll('.resolver-file.whole-unstage')) {
+        section.classList.remove('whole-unstage');
+        section.querySelectorAll('input[type="radio"]').forEach((radio) => {
+          radio.disabled = false;
+        });
+      }
+    }
+
     for (const conflict of plan.hunkConflicts) {
-      plan.hunkChoices[conflict.key].fill(value);
+      const target = conflict.mode === 'new-file' && value === 'unstage' ? 'skip' : value;
+      plan.hunkChoices[conflict.key].fill(target);
     }
 
     for (const card of els.resolverBody.querySelectorAll('.hunk-conflict')) {
       card.classList.remove('unanswered');
-      const radio = card.querySelector(`input[type="radio"][value="${value}"]`);
+      const fileIndex = Number(card.dataset.fileIndex);
+      const conflict = plan.hunkConflicts[fileIndex];
+      const target =
+        conflict && conflict.mode === 'new-file' && value === 'unstage' ? 'skip' : value;
+      const radio = card.querySelector(`input[type="radio"][value="${target}"]`);
       if (radio) {
         radio.checked = true;
       }
+    }
+
+    updateResolverFooter();
+  }
+
+  function unstageAllNewFiles() {
+    if (!plan) {
+      return;
+    }
+
+    for (const conflict of plan.hunkConflicts) {
+      if (conflict.mode === 'new-file') {
+        plan.newFileWholeUnstage[conflict.key] = true;
+      }
+    }
+
+    for (const section of els.resolverBody.querySelectorAll('.resolver-file')) {
+      const fileIndex = Number(section.dataset.fileIndex);
+      const conflict = plan.hunkConflicts[fileIndex];
+      if (!conflict || conflict.mode !== 'new-file') {
+        continue;
+      }
+      const checkbox = section.querySelector(
+        '.new-file-unstage input[type="checkbox"]'
+      );
+      if (checkbox) {
+        checkbox.checked = true;
+      }
+      section.classList.add('whole-unstage');
+      section.querySelectorAll('input[type="radio"]').forEach((radio) => {
+        radio.disabled = true;
+      });
     }
 
     updateResolverFooter();
@@ -812,6 +957,9 @@
     let total = 0;
     let chosen = 0;
     for (const conflict of plan.hunkConflicts) {
+      if (conflict.mode === 'new-file' && plan.newFileWholeUnstage[conflict.key]) {
+        continue;
+      }
       const values = plan.hunkChoices[conflict.key] || [];
       total += values.length;
       chosen += values.filter(Boolean).length;
@@ -835,7 +983,7 @@
 
     const { total, chosen } = countHunkChoices();
     if (chosen < total) {
-      showToast('warning', 'Choose an option for every conflicting hunk.');
+      showToast('warning', 'Choose an option for every block, or unstage the whole new file.');
       return;
     }
 
@@ -919,13 +1067,20 @@
     const token = plan.token;
     const decisions = plan.fileDecisions;
     const hunkDecisions = plan.hunkChoices;
+    const newFileWholeUnstage = plan.newFileWholeUnstage;
 
     plan = null;
     closeModal();
     els.resolver.hidden = true;
     setBusy(true);
 
-    vscode.postMessage({ type: 'confirmInvert', token, decisions, hunkDecisions });
+    vscode.postMessage({
+      type: 'confirmInvert',
+      token,
+      decisions,
+      hunkDecisions,
+      newFileWholeUnstage,
+    });
   }
 
   function cancelPlan() {

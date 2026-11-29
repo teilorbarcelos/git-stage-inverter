@@ -492,12 +492,13 @@ async function handleConfirmInvert(message) {
   await executePlan(message.token, {
     files: (message && message.decisions) || {},
     hunks: (message && message.hunkDecisions) || {},
+    newFiles: (message && message.newFileWholeUnstage) || {},
   });
 }
 
 /**
  * @param {string} token
- * @param {{files: Record<string, string>, hunks: Record<string, string[]>}} decisions
+ * @param {{files: Record<string, string>, hunks: Record<string, string[]>, newFiles: Record<string, boolean>}} decisions
  */
 async function executePlan(token, decisions) {
   if (!hasUi()) {

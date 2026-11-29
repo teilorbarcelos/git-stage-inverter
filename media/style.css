@@ -923,6 +923,48 @@ h1 {
   border-bottom: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.15));
 }
 
+.new-file-note {
+  color: var(--vscode-gitDecoration-addedResourceForeground, #73c991);
+  background: rgba(115, 201, 145, 0.08);
+}
+
+.new-file-unstage {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 10px 16px 0;
+  padding: 9px 12px;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
+  border-radius: 8px;
+  background: var(--vscode-editorWidget-background, #252526);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.new-file-unstage:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));
+}
+
+.new-file-unstage input {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--vscode-button-background, #0e639c);
+}
+
+.resolver-file.whole-unstage .hunk-conflict {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.resolver-file.whole-unstage .new-file-unstage {
+  border-color: var(--vscode-gitDecoration-addedResourceForeground, #73c991);
+}
+
+.resolver-bulk .btn[hidden] {
+  display: none;
+}
+
 .resolver-code {
   margin: 0;
   padding: 8px 16px;
@@ -1064,6 +1106,10 @@ h1 {
   padding: 10px 12px 12px;
 }
 
+.hunk-choices.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .hunk-choice {
   display: flex;
   align-items: flex-start;
@@ -1146,6 +1192,10 @@ h1 {
   }
 
   .hunk-choices {
+    grid-template-columns: 1fr;
+  }
+
+  .hunk-choices.two {
     grid-template-columns: 1fr;
   }
 

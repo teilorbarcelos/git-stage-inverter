@@ -21,9 +21,9 @@ For each selected file:
 
 - **staged only** → the file is **unstaged** (`git restore --staged`);
 - **unstaged only** (or new/untracked) → the file is **staged** (`git add`);
-- **both layers** → the extension runs a **three-way merge** between `HEAD`, the index (staged), and the worktree (unstaged):
-  - hunks that exist on only one side are inverted **automatically**;
-  - **only hunks where staged and unstaged changes overlap** are shown in the resolution screen.
+- **both layers** → the extension handles it according to the file type:
+  - **tracked text files**: a **three-way merge** between `HEAD`, the index (staged), and the worktree (unstaged); hunks that exist on only one side are inverted **automatically**, and only overlapping hunks go to the resolution screen;
+  - **new files in the index** (staged as `A` and then modified): a dedicated review of each unstaged change, so you can stage the changes that should go up or remove the whole file from the index — the recommended action for standalone scripts.
 
 In the resolution screen you see the file content and, for each conflicting block, a side-by-side comparison:
 
@@ -40,11 +40,12 @@ For each block you choose:
 
 Bulk actions apply the same choice to every block when you want to resolve quickly.
 
+For **new files**, each change has **Stage change** / **Leave unstaged**, and the file also has an **Unstage the whole file** option. The **Unstage new files** button removes every new-file entry from the index in one click — ideal for standalone scripts.
+
 Cases where splitting by hunk is not safe automatically fall back to a **whole-file decision** (the original dialog):
 
 - binary files or files managed by LFS;
 - renames/copies;
-- files that only exist in the index (new standalone files);
 - a staged deletion with a recreated file;
 - mode changes (executable ↔ regular), symlinks, and submodules;
 - files that are too large, merge conflicts, or a failed merge calculation.
@@ -60,6 +61,7 @@ File content is **never modified**: the extension only changes the Git index. Ev
 - **Invert selected (N)** button performs the operation in one go.
 - **Resolve conflicts by hunk** screen: file content, highlighted conflicting blocks, side-by-side comparison, and a choice per block.
 - **Review** action on **Partial** files: opens the hunk resolution directly for that file, without inverting everything.
+- **New files**: review each unstaged change, stage selected changes into the index, or unstage the whole file. The **Unstage new files** bulk action removes all new-file entries at once.
 - Quick actions per file: **Stage**, **Unstage**, and diff.
 - The same interface is also available as an editor panel through the command palette or the status bar button. The panel is handy when you want more space for complex conflicts.
 - Click the file name → full diff (HEAD → disk).
@@ -89,7 +91,7 @@ Or install a packaged build:
 ```bash
 npm install
 npm run package
-code --install-extension git-stage-inverter-0.3.0.vsix
+code --install-extension git-stage-inverter-0.4.0.vsix
 ```
 
 Then open the **Git Stage Inverter** icon in the Activity Bar, run **Git Stage Inverter: Open panel** from the command palette (`Ctrl+Shift+P` / `Cmd+Shift+P`), or use the **Stage Inverter** button in the status bar.
@@ -160,8 +162,8 @@ npx vsce login your-publisher     # paste the PAT when prompted
 
 npx vsce package                  # package only (creates a .vsix)
 npx vsce publish                  # publish the current version
-npx vsce publish patch            # bump 0.3.0 -> 0.3.1 and publish
-npx vsce publish minor            # bump 0.3.0 -> 0.4.0
+npx vsce publish patch            # bump 0.4.0 -> 0.4.1 and publish
+npx vsce publish minor            # bump 0.4.0 -> 0.5.0
 ```
 
 You can also use `npm run package` and `npm run publish` (the scripts are already configured).
@@ -182,10 +184,11 @@ Always bump the version (`vsce publish patch|minor|major`) and update `CHANGELOG
 ## Limitations
 
 - Files with merge conflicts are not inverted; resolve the conflict first.
-- Per-hunk resolution relies on a textual merge. Binary files, LFS, renames, new files in the index, deletions, and mode changes fall back to a whole-file decision.
+- Per-hunk resolution relies on a textual merge. Binary files, LFS, renames, new files that cannot be reviewed as text, deletions, and mode changes fall back to a whole-file decision.
 - The merge uses `git merge-file`; custom merge drivers from `.gitattributes` are not applied.
 - Very large files (over 512 KB) are not split by hunk.
 - Renames are handled through both paths (old and new), but the diff may appear as “added”.
+- For **new files**, per-change choices decide which unstaged changes enter the commit. The baseline staged content remains in the index unless you choose **Unstage the whole file** or use **Unstage new files**.
 - The extension does not commit or push: it only organizes the index. Committing is still up to you.
 
 ## License

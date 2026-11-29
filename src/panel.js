@@ -153,14 +153,17 @@ function getPanelHtml(webview, extensionUri) {
           <h2 id="resolver-title">Resolve conflicts by hunk</h2>
           <p id="resolver-subtitle" class="resolver-subtitle"></p>
           <p class="resolver-help">
-            Hunks without overlap are inverted automatically. Choose what to do with each
-            conflicting block.
+            Hunks without overlap are inverted automatically. For new files, choose which
+            changes to include or unstage the whole file.
           </p>
         </div>
         <div class="resolver-bulk">
-          <button id="bulk-unstage" class="btn ghost" type="button">Unstage all</button>
+          <button id="bulk-unstage" class="btn ghost" type="button">Unstage hunks</button>
           <button id="bulk-keep" class="btn ghost" type="button">Keep all</button>
           <button id="bulk-skip" class="btn ghost" type="button">Skip all</button>
+          <button id="bulk-new-unstage" class="btn ghost" type="button" hidden>
+            Unstage new files
+          </button>
         </div>
       </header>
 

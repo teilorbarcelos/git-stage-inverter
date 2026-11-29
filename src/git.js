@@ -351,7 +351,16 @@ async function unstageFile(root, filePath, hasHead, origPath) {
   }
 
   // Repository without commits: the index may contain new files.
-  await runGit(root, ['rm', '--cached', '-r', '-q', '--ignore-unmatch', '--', ...paths]);
+  await runGit(root, [
+    'rm',
+    '--cached',
+    '-r',
+    '-q',
+    '-f',
+    '--ignore-unmatch',
+    '--',
+    ...paths,
+  ]);
 }
 
 /**
@@ -489,6 +498,59 @@ async function writeIndexBlob(root, filePath, mode, content) {
   }
 }
 
+/**
+ * Returns the unstaged diff (index -> worktree) for a single file.
+ * @param {string} root
+ * @param {string} filePath
+ * @returns {Promise<string>}
+ */
+async function getUnstagedDiff(root, filePath) {
+  return runGit(root, [
+    'diff',
+    '--no-color',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--unified=3',
+    '--',
+    literalPathspec(filePath),
+  ]);
+}
+
+/**
+ * Applies a patch to the index only, leaving the worktree untouched.
+ * The patch is checked first so a failure does not leave a partial update.
+ * @param {string} root
+ * @param {string} patch
+ */
+async function applyCachedPatch(root, patch) {
+  const directory = await fs.promises.mkdtemp(
+    path.join(os.tmpdir(), 'git-stage-inverter-patch-')
+  );
+
+  try {
+    const patchFile = path.join(directory, 'change.patch');
+    await fs.promises.writeFile(patchFile, patch);
+
+    await runGit(root, [
+      'apply',
+      '--cached',
+      '--check',
+      '--whitespace=nowarn',
+      '--',
+      patchFile,
+    ]);
+    await runGit(root, [
+      'apply',
+      '--cached',
+      '--whitespace=nowarn',
+      '--',
+      patchFile,
+    ]);
+  } finally {
+    fs.promises.rm(directory, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 module.exports = {
   findRepositories,
   getRepoStatus,
@@ -497,6 +559,8 @@ module.exports = {
   getTreeEntry,
   readWorktreeAsGitBlob,
   writeIndexBlob,
+  getUnstagedDiff,
+  applyCachedPatch,
   stageFile,
   unstageFile,
   samePath,

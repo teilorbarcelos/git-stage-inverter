@@ -15,6 +15,7 @@
 const path = require('path');
 const git = require('./git');
 const merge = require('./merge');
+const newFile = require('./new-file');
 
 /**
  * @param {string} root
@@ -26,14 +27,14 @@ function keyOf(root, filePath) {
 
 /**
  * @typedef {Object} PlanAction
- * @property {string} kind 'stage' | 'unstage' | 'merge' | 'hunk' | 'conflict' | 'skip'
+ * @property {string} kind 'stage' | 'unstage' | 'merge' | 'hunk' | 'new-file' | 'conflict' | 'skip'
  * @property {string} key
  * @property {string} root
  * @property {string} path
  * @property {string|undefined} origPath
  * @property {boolean} hasHead
  * @property {string} [reason]
- * @property {import('./merge').MergeAnalysis} [analysis]
+ * @property {any} [analysis]
  */
 
 /**
@@ -48,6 +49,7 @@ function keyOf(root, filePath) {
  * @property {string} root
  * @property {string} path
  * @property {string} name
+ * @property {string} [mode]
  * @property {string} fingerprint
  * @property {number} blockCount
  * @property {import('./merge').MergeBlock[]} blocks
@@ -114,7 +116,11 @@ async function planInversion(repos, selections) {
       }
 
       if (file.staged && file.unstaged) {
-        const analysis = await merge.analyzeFile(repo.root, file);
+        const isNewFile = file.x === 'A' && !file.origPath;
+        const analysis = isNewFile
+          ? await newFile.analyzeFile(repo.root, file)
+          : await merge.analyzeFile(repo.root, file);
+
         if (!analysis.supported) {
           action.kind = 'conflict';
           action.reason = analysis.reason || 'Whole-file decision';
@@ -125,6 +131,28 @@ async function planInversion(repos, selections) {
             path: file.path,
             name: path.basename(file.path),
             reason: action.reason,
+          });
+        } else if (isNewFile) {
+          action.kind = 'new-file';
+          action.analysis = analysis;
+          hunkConflicts.push({
+            key,
+            root: repo.root,
+            path: file.path,
+            name: path.basename(file.path),
+            mode: 'new-file',
+            fingerprint: analysis.fingerprint || '',
+            blockCount: (analysis.hunks || []).length,
+            blocks: (analysis.hunks || []).map((hunk) => ({
+              id: hunk.id,
+              base: hunk.base,
+              theirs: hunk.theirs,
+              contextBefore: [],
+              contextAfter: [],
+            })),
+            segments: null,
+            truncated: false,
+            lineCount: (analysis.hunks || []).length,
           });
         } else if (analysis.conflictCount === 0) {
           action.kind = 'merge';
@@ -171,9 +199,11 @@ async function planInversion(repos, selections) {
  * need a whole-file decision.
  * `decisions.hunks` maps key -> ['keep'|'unstage'|'skip', ...] for files
  * resolved by hunk.
+ * `decisions.newFiles` maps key -> true when a new file should be removed
+ * from the index entirely.
  *
  * @param {PlanAction[]} actions
- * @param {{files?: Record<string, string>, hunks?: Record<string, string[]>}} [decisions]
+ * @param {{files?: Record<string, string>, hunks?: Record<string, string[]>, newFiles?: Record<string, boolean>}} [decisions]
  */
 async function executeActions(actions, decisions = {}) {
   const summary = {
@@ -186,12 +216,57 @@ async function executeActions(actions, decisions = {}) {
 
   const fileDecisions = (decisions && decisions.files) || {};
   const hunkDecisions = (decisions && decisions.hunks) || {};
+  const newFileDecisions = (decisions && decisions.newFiles) || {};
 
   for (const action of actions) {
     try {
       if (action.kind === 'merge') {
         await merge.applyAnalysis(action.root, action, action.analysis, []);
         summary.merged += 1;
+        continue;
+      }
+
+      if (action.kind === 'new-file') {
+        if (newFileDecisions[action.key]) {
+          await git.unstageFile(action.root, action.path, action.hasHead, action.origPath);
+          summary.unstaged += 1;
+          continue;
+        }
+
+        const choices = hunkDecisions[action.key];
+        const expected = action.analysis && action.analysis.hunks
+          ? action.analysis.hunks.length
+          : 0;
+
+        if (!Array.isArray(choices) || choices.length !== expected) {
+          summary.errors.push({
+            path: action.path,
+            message: `Incomplete choices for the ${expected} change(s)`,
+          });
+          summary.skipped += 1;
+          continue;
+        }
+
+        if (choices.some((choice) => !['keep', 'skip', 'unstage'].includes(choice))) {
+          summary.errors.push({
+            path: action.path,
+            message: 'Invalid choice in one of the changes',
+          });
+          summary.skipped += 1;
+          continue;
+        }
+
+        const applied = await newFile.applyFile(
+          action.root,
+          action,
+          action.analysis,
+          choices
+        );
+        if (applied) {
+          summary.merged += 1;
+        } else {
+          summary.skipped += 1;
+        }
         continue;
       }
 

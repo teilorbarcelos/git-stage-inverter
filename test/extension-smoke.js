@@ -431,6 +431,51 @@ async function main() {
 
   assert.strictEqual(gitIn(['show', ':shared.txt']), 'cancelled-both\n');
 
+  // New file: review and remove the whole file from the index.
+  writeIn('scripts/standalone.sh', 'echo one\necho two\n');
+  gitIn(['add', 'scripts/standalone.sh']);
+  writeIn('scripts/standalone.sh', 'echo one\necho two\necho feature\n');
+
+  await receiveMessage({
+    type: 'reviewFile',
+    root: repoRoot,
+    path: 'scripts/standalone.sh',
+  });
+
+  const newFilePlan = await waitForMessage(
+    (message) => message.type === 'invertPlan',
+    'new file plan'
+  );
+  assert.strictEqual(newFilePlan.hunkConflicts.length, 1);
+  assert.strictEqual(newFilePlan.hunkConflicts[0].mode, 'new-file');
+  assert.ok(newFilePlan.hunkConflicts[0].blockCount >= 1);
+
+  await receiveMessage({
+    type: 'confirmInvert',
+    token: newFilePlan.token,
+    decisions: {},
+    hunkDecisions: {},
+    newFileWholeUnstage: { [keyOf('scripts/standalone.sh')]: true },
+  });
+
+  await waitForMessage((message) => message.type === 'busy', 'busy new file');
+  const newFileState = await waitForMessage(
+    (message) => message.type === 'state',
+    'state after new file inversion'
+  );
+  await waitForMessage((message) => message.type === 'toast', 'new file summary');
+
+  const newFileEntry = newFileState.repos[0].files.find(
+    (file) => file.path === 'scripts/standalone.sh'
+  );
+  assert.ok(newFileEntry);
+  assert.strictEqual(newFileEntry.staged, false);
+  assert.strictEqual(newFileEntry.untracked, true);
+  assert.strictEqual(
+    fs.readFileSync(path.join(repoRoot, 'scripts/standalone.sh'), 'utf8'),
+    'echo one\necho two\necho feature\n'
+  );
+
   // Activity Bar webview view provider.
   assert.strictEqual(registeredViewProviders.length, 1);
   assert.strictEqual(registeredViewProviders[0].id, 'gitStageInverter.view');
@@ -455,7 +500,7 @@ async function main() {
 
   fs.rmSync(repoRoot, { recursive: true, force: true });
   console.log(
-    'ok 13 - full extension: per-hunk, fallback, actions, diff, open file, cancel, no prompt, and expired plan'
+    'ok 13 - full extension: per-hunk, new files, fallback, actions, diff, open file, cancel, no prompt, and expired plan'
   );
 }
 

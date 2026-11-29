@@ -570,6 +570,132 @@ async function testNoTrailingNewline() {
   console.log('ok 12 - files without a trailing newline keep their exact content');
 }
 
+async function testNewFileWholeUnstage() {
+  const root = await createRepository();
+  const relative = 'scripts/standalone.sh';
+
+  writeIn(root, relative, 'echo one\necho two\n');
+  gitIn(root, ['add', '-A']);
+  writeIn(root, relative, 'echo one\necho two\necho feature\n');
+
+  const before = snapshotWorktree(root);
+  const { status, map } = await statusOf(root);
+  const file = map.get(relative);
+
+  assert.ok(file, 'the new file should appear in the status');
+  assert.strictEqual(file.x, 'A');
+  assert.strictEqual(file.staged, true);
+  assert.strictEqual(file.unstaged, true);
+
+  const plan = await planFor(status);
+  const action = actionsByPath(plan).get(relative);
+
+  assert.strictEqual(action.kind, 'new-file');
+  assert.strictEqual(plan.fileConflicts.length, 0);
+  assert.strictEqual(plan.hunkConflicts.length, 1);
+  assert.strictEqual(plan.hunkConflicts[0].mode, 'new-file');
+  assert.ok(plan.hunkConflicts[0].blockCount >= 1);
+
+  const summary = await invert.executeActions(plan.actions, {
+    files: {},
+    hunks: {},
+    newFiles: { [action.key]: true },
+  });
+  assert.strictEqual(summary.errors.length, 0, JSON.stringify(summary.errors));
+  assert.strictEqual(summary.unstaged, 1);
+
+  const after = await statusOf(root);
+  const afterFile = after.map.get(relative);
+  assert.ok(afterFile);
+  assert.strictEqual(afterFile.staged, false);
+  assert.strictEqual(afterFile.untracked, true);
+  assert.ok(!gitIn(root, ['ls-files']).includes(relative));
+  assertSameSnapshot(snapshotWorktree(root), before);
+
+  fs.rmSync(root, { recursive: true, force: true });
+  passed += 1;
+  console.log('ok 13 - new file can be removed from the index as a whole');
+}
+
+async function testNewFileStageSelectedHunk() {
+  const root = await createRepository();
+  const relative = 'scripts/naïve feature.sh';
+  const baseline =
+    'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve';
+
+  writeIn(root, relative, baseline);
+  gitIn(root, ['add', '-A']);
+  writeIn(
+    root,
+    relative,
+    'one\ntwo-FEATURE\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven-FEATURE\ntwelve'
+  );
+
+  const before = snapshotWorktree(root);
+  const { status } = await statusOf(root);
+  const plan = await planFor(status);
+  const action = actionsByPath(plan).get(relative);
+
+  assert.strictEqual(action.kind, 'new-file');
+  assert.strictEqual(plan.fileConflicts.length, 0);
+  assert.strictEqual(plan.hunkConflicts[0].blockCount, 2, 'there should be two changes');
+
+  // Select only the second change (at EOF, without a trailing newline).
+  const summary = await invert.executeActions(plan.actions, {
+    files: {},
+    hunks: { [action.key]: ['skip', 'keep'] },
+    newFiles: {},
+  });
+  assert.strictEqual(summary.errors.length, 0, JSON.stringify(summary.errors));
+  assert.strictEqual(summary.merged, 1);
+
+  const expected =
+    'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven-FEATURE\ntwelve';
+  assert.strictEqual(gitIn(root, ['show', `:${relative}`]), expected);
+  assertSameSnapshot(snapshotWorktree(root), before);
+
+  const after = await statusOf(root);
+  assert.strictEqual(after.map.get(relative).staged, true);
+  assert.strictEqual(after.map.get(relative).unstaged, true);
+
+  fs.rmSync(root, { recursive: true, force: true });
+  passed += 1;
+  console.log('ok 14 - selected changes in a new file are applied to the index only');
+}
+
+async function testNewBinaryFileFallback() {
+  const root = await createRepository();
+  const relative = 'scripts/standalone.bin';
+
+  writeIn(root, relative, Buffer.from([0, 1, 2, 3, 0]));
+  gitIn(root, ['add', '-A']);
+  writeIn(root, relative, Buffer.from([0, 1, 9, 9, 0]));
+
+  const { status } = await statusOf(root);
+  const plan = await planFor(status);
+  const action = actionsByPath(plan).get(relative);
+
+  assert.strictEqual(action.kind, 'conflict');
+  assert.strictEqual(plan.hunkConflicts.length, 0);
+  assert.strictEqual(plan.fileConflicts.length, 1);
+  assert.match(plan.fileConflicts[0].reason, /binary|LFS/i);
+
+  const summary = await invert.executeActions(plan.actions, {
+    files: { [action.key]: 'unstage' },
+    hunks: {},
+    newFiles: {},
+  });
+  assert.strictEqual(summary.errors.length, 0, JSON.stringify(summary.errors));
+
+  const after = await statusOf(root);
+  assert.strictEqual(after.map.get(relative).staged, false);
+  assert.strictEqual(after.map.get(relative).untracked, true);
+
+  fs.rmSync(root, { recursive: true, force: true });
+  passed += 1;
+  console.log('ok 15 - binary new file falls back to a whole-file decision');
+}
+
 async function main() {
   await testDistinctRegionsMergeCleanly();
   await testOverlappingBlocks();
@@ -583,6 +709,9 @@ async function main() {
   await testCrlfNormalization();
   await testSpecialPathMerge();
   await testNoTrailingNewline();
+  await testNewFileWholeUnstage();
+  await testNewFileStageSelectedHunk();
+  await testNewBinaryFileFallback();
 
   console.log(`\n${passed} test(s) passed.`);
 }

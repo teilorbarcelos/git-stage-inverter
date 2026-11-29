@@ -2,7 +2,7 @@
   "name": "git-stage-inverter",
   "displayName": "Git Stage Inverter",
   "description": "Invert staged and unstaged Git changes in one click, with per-file and per-hunk conflict resolution.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "your-publisher",
   "license": "MIT",
   "engines": {

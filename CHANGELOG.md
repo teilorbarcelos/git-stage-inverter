@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- **New files staged in the index** (`A`) that were modified are now part of the inversion.
+- Dedicated review for new files: see each unstaged change, stage selected changes into the index, or unstage the whole file.
+- New **Unstage new files** bulk action to remove all new-file entries from the index at once.
+- Fix: unstaging a modified new file in a repository without commits (`git rm --cached -f`).
+- New tests for new files, Unicode paths, files without a trailing newline, and binary fallback.
+
 ## 0.3.0
 
 - Added an **Activity Bar** icon and a **sidebar webview** with the same interface, so the extension can be opened with one click.
