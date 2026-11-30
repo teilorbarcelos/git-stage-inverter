@@ -80,18 +80,24 @@ The extension is cross-platform and runs in the workspace extension host, so it 
 
 ## Installation
 
-During development:
+Install from the VS Code Marketplace:
 
 ```bash
-code --extensionDevelopmentPath="."
+code --install-extension teilorbarcelos.git-stage-inverter
 ```
 
-Or install a packaged build:
+Or build and install locally:
 
 ```bash
 npm install
 npm run package
-code --install-extension git-stage-inverter-0.4.0.vsix
+code --install-extension ./git-stage-inverter-0.4.0.vsix
+```
+
+For development, launch an Extension Development Host with:
+
+```bash
+code --extensionDevelopmentPath="."
 ```
 
 Then open the **Git Stage Inverter** icon in the Activity Bar, run **Git Stage Inverter: Open panel** from the command palette (`Ctrl+Shift+P` / `Cmd+Shift+P`), or use the **Stage Inverter** button in the status bar.
@@ -114,72 +120,18 @@ src/
   git.js         Git CLI layer (status, add, restore, blobs, index)
   invert.js      inversion plan and execution (testable without VS Code)
   merge.js       three-way merge, conflict blocks, index composition
+  new-file.js    new-file review (diff hunks applied to the index)
   panel.js       webview HTML (CSP + nonce)
 media/
   main.js        interface logic
   style.css      styles (VS Code theme)
   icon.svg       icon used in the panel
   icon.png       128×128 icon for the Marketplace
+  activity-bar.svg  monochrome Activity Bar icon
 test/
   run-tests.js        Git integration tests
   extension-smoke.js  extension test with a mocked VS Code API
 ```
-
-## Publishing to the Marketplace
-
-It is not complicated, but the first setup has a few one-time steps.
-
-### 1. Create a publisher
-
-1. Go to <https://marketplace.visualstudio.com/manage> and sign in with your Microsoft/GitHub account.
-2. Create a **publisher** (for example, `your-name`). The publisher ID goes into `package.json`.
-
-### 2. Update `package.json`
-
-```jsonc
-{
-  "publisher": "your-publisher",   // replace with the publisher ID you created
-  "repository": {                  // recommended
-    "type": "git",
-    "url": "https://github.com/YOUR-USER/git-stage-inverter"
-  }
-}
-```
-
-`README.md`, `LICENSE`, `CHANGELOG.md`, and the PNG icon are already included in the package.
-
-### 3. Create a Personal Access Token (PAT)
-
-1. Go to <https://dev.azure.com> → **User settings** → **Personal access tokens**.
-2. Create a token with the **Marketplace → Manage** scope (and **All accessible organizations**).
-3. Store the token securely; it is shown only once.
-
-### 4. Log in and publish
-
-```bash
-npm install
-npx vsce login your-publisher     # paste the PAT when prompted
-
-npx vsce package                  # package only (creates a .vsix)
-npx vsce publish                  # publish the current version
-npx vsce publish patch            # bump 0.4.0 -> 0.4.1 and publish
-npx vsce publish minor            # bump 0.4.0 -> 0.5.0
-```
-
-You can also use `npm run package` and `npm run publish` (the scripts are already configured).
-
-### 5. Updates
-
-Always bump the version (`vsce publish patch|minor|major`) and update `CHANGELOG.md`. The Marketplace usually reflects a new version within a few minutes.
-
-### Notes
-
-- Publishing to the Marketplace is **free**.
-- VS Code validates the package automatically in most cases; the extension becomes available within minutes.
-- To install without publishing, use the `.vsix` file: `code --install-extension file.vsix`.
-- In Remote-SSH/Containers, install the extension **on the remote host** (VS Code offers “Install in SSH: …”).
-- Open-source alternative: [Open VSX](https://open-vsx.org) (`npx ovsx publish file.vsix -p TOKEN`), used by VSCodium and Gitpod.
-- Never commit your PAT. If it leaks, revoke it at <https://dev.azure.com>.
 
 ## Limitations
 

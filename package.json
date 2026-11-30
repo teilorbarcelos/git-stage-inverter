@@ -3,8 +3,17 @@
   "displayName": "Git Stage Inverter",
   "description": "Invert staged and unstaged Git changes in one click, with per-file and per-hunk conflict resolution.",
   "version": "0.4.0",
-  "publisher": "your-publisher",
+  "publisher": "teilorbarcelos",
+  "author": "Teilor Barcelos",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/teilorbarcelos/git-stage-inverter"
+  },
+  "homepage": "https://github.com/teilorbarcelos/git-stage-inverter#readme",
+  "bugs": {
+    "url": "https://github.com/teilorbarcelos/git-stage-inverter/issues"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -80,8 +89,8 @@
   },
   "scripts": {
     "test": "node ./test/run-tests.js && node ./test/extension-smoke.js",
-    "package": "vsce package --allow-missing-repository --skip-license",
-    "publish": "vsce publish --allow-missing-repository --skip-license"
+    "package": "vsce package",
+    "publish": "vsce publish"
   },
   "devDependencies": {
     "@vscode/vsce": "^4.1.1"
