@@ -91,7 +91,7 @@ Or build and install locally:
 ```bash
 npm install
 npm run package
-code --install-extension ./git-stage-inverter-0.4.0.vsix
+code --install-extension ./git-stage-inverter-0.4.1.vsix
 ```
 
 For development, launch an Extension Development Host with:

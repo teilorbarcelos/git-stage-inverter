@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Added a GitHub Actions workflow for **Trusted Publishing** (OIDC), so releases can be published without a Personal Access Token.
+- Added trusted publishing and manual VSIX upload instructions.
+- Updated the package metadata for the Marketplace publisher.
+
 ## 0.4.0
 
 - **New files staged in the index** (`A`) that were modified are now part of the inversion.
